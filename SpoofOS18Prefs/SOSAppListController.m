@@ -29,6 +29,7 @@
 @end
 
 @interface SOSAppListController ()
+@property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) NSArray<SOSAppItem *> *userApps;
 @property (nonatomic, strong) NSArray<SOSAppItem *> *systemApps;
 @property (nonatomic, strong) NSArray<SOSAppItem *> *filteredApps;
@@ -42,7 +43,13 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Chọn ứng dụng";
+
+    self.tableView = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStyleInsetGrouped];
+    self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.tableView.delegate = self;
+    self.tableView.dataSource = self;
     self.tableView.rowHeight = 56.0;
+    [self.view addSubview:self.tableView];
 
     NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:ROOTLESS_PREFS_PATH];
     NSDictionary *savedMap = prefs[@"enabledApps"];
@@ -63,6 +70,34 @@
     [self scanInstalledApplications];
 }
 
+- (void)saveEnabledAppsToDisk {
+    NSMutableDictionary *prefs = [NSMutableDictionary dictionaryWithContentsOfFile:ROOTLESS_PREFS_PATH] ?: [NSMutableDictionary dictionary];
+    prefs[@"enabledApps"] = [self.enabledApps copy];
+    [prefs writeToFile:ROOTLESS_PREFS_PATH atomically:YES];
+}
+
+- (void)addManualBundleIDAction {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Thêm Bundle ID thủ công"
+                                                                   message:@"Nhập chính xác Bundle ID của ứng dụng/game (ví dụ: com.hanggame.tengame):"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull textField) {
+        textField.placeholder = @"com.example.game";
+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+
+    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Thêm & Bật" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        NSString *bid = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (bid.length > 0) {
+            self.enabledApps[bid] = @YES;
+            [self saveEnabledAppsToDisk];
+            [self.tableView reloadData];
+        }
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)scanInstalledApplications {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         Class workspaceClass = objc_getClass("LSApplicationWorkspace");
@@ -77,7 +112,9 @@
             NSString *bid = [proxy applicationIdentifier];
             if (!bid || bid.length == 0) continue;
 
-            NSString *name = [proxy localizedName] ?: bid;
+            NSString *name = [proxy localizedName];
+            if (!name || name.length == 0) name = bid;
+
             NSString *type = [proxy applicationType] ?: @"User";
             BOOL isSys = ![type isEqualToString:@"User"];
 
@@ -105,6 +142,9 @@
             self.userApps = [users copy];
             self.systemApps = [systems copy];
             [self.spinner stopAnimating];
+            self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
+                                                                                                   target:self
+                                                                                                   action:@selector(addManualBundleIDAction)];
             [self.tableView reloadData];
         });
     });
@@ -186,10 +226,7 @@
     } else {
         [self.enabledApps removeObjectForKey:bid];
     }
-
-    NSMutableDictionary *prefs = [NSMutableDictionary dictionaryWithContentsOfFile:ROOTLESS_PREFS_PATH] ?: [NSMutableDictionary dictionary];
-    prefs[@"enabledApps"] = [self.enabledApps copy];
-    [prefs writeToFile:ROOTLESS_PREFS_PATH atomically:YES];
+    [self saveEnabledAppsToDisk];
 }
 
 @end
