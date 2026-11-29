@@ -8,9 +8,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>Kích hoạt chung</string>
+			<string>Kích hoạt chung (v1.0.5)</string>
 			<key>footerText</key>
-			<string>Bật công tắc này và chọn ứng dụng cần giả lập ở danh sách bên dưới. Lưu ý: Nếu dùng vnodebypass, hãy mở app/game trước rồi mới bật vnodebypass sau.</string>
+			<string>Bật công tắc này và chọn ứng dụng cần giả lập ở danh sách bên dưới. Lưu ý: Nếu dùng vnodebypass, hãy mở app/game trước (khi vnodebypass tắt) rồi mới bật vnodebypass ngay sau đó.</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -48,7 +48,7 @@
 			<key>label</key>
 			<string>Phiên bản iOS giả lập</string>
 			<key>footerText</key>
-			<string>Mặc định chọn iOS 18.0 (Build 22A3354). Mọi hàm hệ thống sẽ trả về đồng bộ đúng cặp Version và Build.</string>
+			<string>Mặc định chọn iOS 18.0 (Build 22A3354). Đồng bộ cả Version, Build, Darwin release và HTTP User-Agent.</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -107,11 +107,11 @@
 			<key>label</key>
 			<string>Log chẩn đoán</string>
 			<key>footerText</key>
-			<string>Tự động thu thập log từ sandbox của từng ứng dụng đã chọn để biết game đã kiểm tra qua những cửa nào.</string>
+			<string>Tự động thu thập log xuyên sandbox từ từng ứng dụng đã chọn (kể cả khi có dùng vnodebypass).</string>
 		</dict>
 		<dict>
 			<key>action</key>
-			<string>viewLogAction</string>
+			<string>viewLogAction:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
@@ -119,7 +119,7 @@
 		</dict>
 		<dict>
 			<key>action</key>
-			<string>copyLogAction</string>
+			<string>copyLogAction:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
@@ -127,15 +127,15 @@
 		</dict>
 		<dict>
 			<key>action</key>
-			<string>shareLogAction</string>
+			<string>shareLogAction:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
-			<string>Chia sẻ file Log</string>
+			<string>Chia sẻ / Lưu file Log</string>
 		</dict>
 		<dict>
 			<key>action</key>
-			<string>clearLogAction</string>
+			<string>clearLogAction:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
@@ -143,6 +143,6 @@
 		</dict>
 	</array>
 	<key>title</key>
-	<string>Giả lập iOS 18</string>
+	<string>Giả lập iOS 18 (v1.0.5)</string>
 </dict>
 </plist>

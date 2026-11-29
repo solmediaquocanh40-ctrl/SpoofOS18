@@ -70,6 +70,11 @@
     [self scanInstalledApplications];
 }
 
+- (void)viewWillLayoutSubviews {
+    [super viewWillLayoutSubviews];
+    self.tableView.frame = self.view.bounds;
+}
+
 - (void)saveEnabledAppsToDisk {
     NSMutableDictionary *prefs = [NSMutableDictionary dictionaryWithContentsOfFile:ROOTLESS_PREFS_PATH] ?: [NSMutableDictionary dictionary];
     prefs[@"enabledApps"] = [self.enabledApps copy];
@@ -92,6 +97,20 @@
         if (bid.length > 0) {
             self.enabledApps[bid] = @YES;
             [self saveEnabledAppsToDisk];
+
+            BOOL exists = NO;
+            for (SOSAppItem *it in self.userApps) {
+                if ([it.bundleID isEqualToString:bid]) { exists = YES; break; }
+            }
+            if (!exists) {
+                SOSAppItem *custom = [[SOSAppItem alloc] init];
+                custom.name = bid;
+                custom.bundleID = bid;
+                custom.isSystem = NO;
+                NSMutableArray *updated = [self.userApps mutableCopy] ?: [NSMutableArray array];
+                [updated insertObject:custom atIndex:0];
+                self.userApps = [updated copy];
+            }
             [self.tableView reloadData];
         }
     }]];
@@ -106,11 +125,13 @@
 
         NSMutableArray<SOSAppItem *> *users = [NSMutableArray array];
         NSMutableArray<SOSAppItem *> *systems = [NSMutableArray array];
+        NSMutableSet<NSString *> *seenIDs = [NSMutableSet set];
         CGFloat scale = [UIScreen mainScreen].scale;
 
         for (id proxy in allProxies) {
             NSString *bid = [proxy applicationIdentifier];
             if (!bid || bid.length == 0) continue;
+            [seenIDs addObject:bid];
 
             NSString *name = [proxy localizedName];
             if (!name || name.length == 0) name = bid;
@@ -131,6 +152,16 @@
                 [systems addObject:item];
             } else {
                 [users addObject:item];
+            }
+        }
+
+        for (NSString *savedBid in self.enabledApps.allKeys) {
+            if ([self.enabledApps[savedBid] boolValue] && ![seenIDs containsObject:savedBid]) {
+                SOSAppItem *custom = [[SOSAppItem alloc] init];
+                custom.name = savedBid;
+                custom.bundleID = savedBid;
+                custom.isSystem = NO;
+                [users addObject:custom];
             }
         }
 
