@@ -4,7 +4,7 @@
 #define SHARED_LOG_PATH @"/var/jb/var/mobile/Library/Preferences/com.vn.spoofos18.log"
 #define ROOTLESS_PREFS_PATH @"/var/jb/var/mobile/Library/Preferences/com.vn.spoofos18.plist"
 
-@interface LSApplicationProxy (SOSLog)
+@interface LSApplicationProxy : NSObject
 + (instancetype)applicationProxyForIdentifier:(NSString *)identifier;
 @property (nonatomic, readonly) NSURL *dataContainerURL;
 @end
@@ -56,7 +56,6 @@
 - (NSString *)readCombinedLogContent {
     NSMutableString *combined = [NSMutableString string];
 
-    // 1. Đọc log từ sandbox tmp/ của từng ứng dụng đã bật
     for (NSString *path in [self allAppSandboxLogPaths]) {
         NSString *appLog = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
         if (appLog.length > 0) {
@@ -64,7 +63,6 @@
         }
     }
 
-    // 2. Đọc thêm log dùng chung nếu có
     NSString *sharedContent = [NSString stringWithContentsOfFile:SHARED_LOG_PATH encoding:NSUTF8StringEncoding error:nil];
     if (sharedContent.length > 0 && [combined rangeOfString:sharedContent].location == NSNotFound) {
         [combined appendString:sharedContent];
