@@ -1,6 +1,6 @@
 Package: com.vn.spoofos18
 Name: SpoofOS18
-Version: 1.0.5
+Version: 1.0.6
 Architecture: iphoneos-arm64
 Description: Gia lap phien ban iOS 17.0 - 18.3 an toan cho app ngan hang/game (arm64 + arm64e) kem thu thap log xuyen sandbox.
 Maintainer: Developer

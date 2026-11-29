@@ -7,7 +7,7 @@
 #import <objc/runtime.h>
 #import <substrate.h>
 
-#define TWEAK_VERSION_TAG @"1.0.5 (v11)"
+#define TWEAK_VERSION_TAG @"1.0.6 (v12)"
 #define PREFS_DOMAIN @"com.vn.spoofos18"
 #define ROOTLESS_PREFS_PATH @"/var/jb/var/mobile/Library/Preferences/com.vn.spoofos18.plist"
 #define ROOTFUL_PREFS_PATH @"/var/mobile/Library/Preferences/com.vn.spoofos18.plist"
@@ -21,6 +21,7 @@ static BOOL gIsActiveForCurrentApp = NO;
 static NSString *gBundleID = nil;
 static NSString *gRealOSVersion = nil;
 static NSString *gRealOSVersionUnderscore = nil;
+static NSString *gRealBuildVersion = nil;
 static NSString *gSpoofVersion = @"18.0";
 static NSString *gSpoofVersionUnderscore = @"18_0";
 static NSString *gSpoofBuild = @"22A3354";
@@ -127,8 +128,11 @@ static NSString *SOSSanitizeStringValue(NSString *input) {
     if (gRealOSVersionUnderscore.length > 0 && [out containsString:gRealOSVersionUnderscore]) {
         out = [out stringByReplacingOccurrencesOfString:gRealOSVersionUnderscore withString:gSpoofVersionUnderscore];
     }
+    if (gRealBuildVersion.length > 0 && [out containsString:gRealBuildVersion]) {
+        out = [out stringByReplacingOccurrencesOfString:gRealBuildVersion withString:gSpoofBuild];
+    }
 
-    // Thay thế chuỗi Darwin/21.x, Darwin/22.x (iOS 15-16) sang Darwin của iOS đích
+    // Thay thế chuỗi Darwin/21.x, Darwin/22.x, Darwin/23.x sang Darwin của iOS đích
     if ([out rangeOfString:@"Darwin/"].location != NSNotFound) {
         NSRegularExpression *rxDarwin = [NSRegularExpression regularExpressionWithPattern:@"Darwin/2[0-3]\\.[0-9]+(\\.[0-9]+)?" options:0 error:nil];
         if (rxDarwin) {
@@ -136,7 +140,7 @@ static NSString *SOSSanitizeStringValue(NSString *input) {
         }
     }
 
-    // Thay thế CFNetwork/13xx hoặc 140x (iOS 15-16) sang CFNetwork của iOS đích
+    // Thay thế CFNetwork/13xx hoặc 140x sang CFNetwork của iOS đích
     if ([out containsString:@"CFNetwork/"]) {
         NSRegularExpression *rxCFNet = [NSRegularExpression regularExpressionWithPattern:@"CFNetwork/1[2-4][0-9]{2}(\\.[0-9]+)*" options:0 error:nil];
         if (rxCFNet) {
@@ -232,16 +236,20 @@ static void SOSDarwinCallback(CFNotificationCenterRef center, void *observer, CF
 %end
 
 // ============================================================================
-// CỬA 2: NSProcessInfo
+// CỬA 2: NSProcessInfo (Mở rộng đầy đủ OSVersion, VersionString & isAtLeast)
 // ============================================================================
 %hook NSProcessInfo
 - (NSOperatingSystemVersion)operatingSystemVersion {
+    NSOperatingSystemVersion origVer = %orig;
     NSOperatingSystemVersion ver;
     ver.majorVersion = gMajorVersion;
     ver.minorVersion = gMinorVersion;
     ver.patchVersion = gPatchVersion;
     if (SOSShouldLogOnceForKey(@"NSProcessInfo.operatingSystemVersion")) {
-        SOSWriteLog(@"2. NSProcessInfo.operatingSystemVersion", [NSString stringWithFormat:@"Gia: %ld.%ld.%ld", (long)gMajorVersion, (long)gMinorVersion, (long)gPatchVersion]);
+        SOSWriteLog(@"2. NSProcessInfo.operatingSystemVersion",
+                    [NSString stringWithFormat:@"Goc: %ld.%ld.%ld | Gia: %ld.%ld.%ld",
+                     (long)origVer.majorVersion, (long)origVer.minorVersion, (long)origVer.patchVersion,
+                     (long)gMajorVersion, (long)gMinorVersion, (long)gPatchVersion]);
     }
     return ver;
 }
@@ -256,6 +264,7 @@ static void SOSDarwinCallback(CFNotificationCenterRef center, void *observer, CF
 }
 
 - (BOOL)isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion)version {
+    BOOL origResult = %orig;
     BOOL result = NO;
     if (gMajorVersion > version.majorVersion) result = YES;
     else if (gMajorVersion == version.majorVersion) {
@@ -266,28 +275,43 @@ static void SOSDarwinCallback(CFNotificationCenterRef center, void *observer, CF
     }
     NSString *k = [NSString stringWithFormat:@"isOSAtLeast_%ld.%ld.%ld", (long)version.majorVersion, (long)version.minorVersion, (long)version.patchVersion];
     if (SOSShouldLogOnceForKey(k)) {
-        SOSWriteLog(@"2c. NSProcessInfo.isOperatingSystemAtLeastVersion", [NSString stringWithFormat:@"Hoi: %ld.%ld.%ld -> Tra ve: %@", (long)version.majorVersion, (long)version.minorVersion, (long)version.patchVersion, result ? @"YES" : @"NO"]);
+        SOSWriteLog(@"2c. NSProcessInfo.isOperatingSystemAtLeastVersion",
+                    [NSString stringWithFormat:@"Hoi: %ld.%ld.%ld | Goc: %@ -> Gia: %@",
+                     (long)version.majorVersion, (long)version.minorVersion, (long)version.patchVersion,
+                     origResult ? @"YES" : @"NO", result ? @"YES" : @"NO"]);
     }
     return result;
 }
 %end
 
 // ============================================================================
-// CỬA 3 & 4: MobileGestalt (ProductVersion, BuildVersion, OSVersion, SupplementalBuildVersion)
+// CỬA 3 & 4: MobileGestalt (OSVersion, ProductVersion, BuildVersion, SupplementalBuildVersion)
 // ============================================================================
+static BOOL SOSIsOSVersionKey(NSString *key) {
+    return ([key isEqualToString:@"ProductVersion"] ||
+            [key isEqualToString:@"OSVersion"] ||
+            [key isEqualToString:@"FirmwareVersion"]);
+}
+
+static BOOL SOSIsBuildVersionKey(NSString *key) {
+    return ([key isEqualToString:@"BuildVersion"] ||
+            [key isEqualToString:@"SupplementalBuildVersion"] ||
+            [key isEqualToString:@"SupplementalOSBuildVersion"]);
+}
+
 static CFTypeRef (*orig_MGCopyAnswer)(CFStringRef property, CFDictionaryRef options);
 static CFTypeRef hook_MGCopyAnswer(CFStringRef property, CFDictionaryRef options) {
     if (property && gIsActiveForCurrentApp) {
         NSString *key = (__bridge NSString *)property;
-        if ([key isEqualToString:@"ProductVersion"] || [key isEqualToString:@"OSVersion"] || [key isEqualToString:@"FirmwareVersion"]) {
-            if (SOSShouldLogOnceForKey([@"MGCopy_" stringByAppendingString:key])) {
-                SOSWriteLog(@"3. MobileGestalt (MGCopyAnswer)", [NSString stringWithFormat:@"Key: %@ -> Gia: %@", key, gSpoofVersion]);
+        if (SOSIsOSVersionKey(key)) {
+            if (SOSShouldLogOnceForKey([@"MGCopy_OS_" stringByAppendingString:key])) {
+                SOSWriteLog(@"3. MobileGestalt.OSVersion (MGCopyAnswer)", [NSString stringWithFormat:@"Key: %@ -> Gia: %@", key, gSpoofVersion]);
             }
             return CFBridgingRetain([gSpoofVersion copy]);
         }
-        if ([key isEqualToString:@"BuildVersion"] || [key isEqualToString:@"SupplementalBuildVersion"]) {
-            if (SOSShouldLogOnceForKey([@"MGCopy_" stringByAppendingString:key])) {
-                SOSWriteLog(@"4. MobileGestalt (MGCopyAnswer)", [NSString stringWithFormat:@"Key: %@ -> Gia: %@", key, gSpoofBuild]);
+        if (SOSIsBuildVersionKey(key)) {
+            if (SOSShouldLogOnceForKey([@"MGCopy_Build_" stringByAppendingString:key])) {
+                SOSWriteLog(@"4. MobileGestalt.BuildVersion (MGCopyAnswer)", [NSString stringWithFormat:@"Key: %@ -> Gia: %@", key, gSpoofBuild]);
             }
             return CFBridgingRetain([gSpoofBuild copy]);
         }
@@ -307,15 +331,15 @@ static CFStringRef (*orig_MGGetStringAnswer)(CFStringRef property);
 static CFStringRef hook_MGGetStringAnswer(CFStringRef property) {
     if (property && gIsActiveForCurrentApp) {
         NSString *key = (__bridge NSString *)property;
-        if ([key isEqualToString:@"ProductVersion"] || [key isEqualToString:@"OSVersion"] || [key isEqualToString:@"FirmwareVersion"]) {
-            if (SOSShouldLogOnceForKey([@"MGStr_" stringByAppendingString:key])) {
-                SOSWriteLog(@"3b. MobileGestalt (MGGetStringAnswer)", [NSString stringWithFormat:@"Key: %@ -> Gia: %@", key, gSpoofVersion]);
+        if (SOSIsOSVersionKey(key)) {
+            if (SOSShouldLogOnceForKey([@"MGStr_OS_" stringByAppendingString:key])) {
+                SOSWriteLog(@"3b. MobileGestalt.OSVersion (MGGetStringAnswer)", [NSString stringWithFormat:@"Key: %@ -> Gia: %@", key, gSpoofVersion]);
             }
             return (CFStringRef)CFBridgingRetain([gSpoofVersion copy]);
         }
-        if ([key isEqualToString:@"BuildVersion"] || [key isEqualToString:@"SupplementalBuildVersion"]) {
-            if (SOSShouldLogOnceForKey([@"MGStr_" stringByAppendingString:key])) {
-                SOSWriteLog(@"4b. MobileGestalt (MGGetStringAnswer)", [NSString stringWithFormat:@"Key: %@ -> Gia: %@", key, gSpoofBuild]);
+        if (SOSIsBuildVersionKey(key)) {
+            if (SOSShouldLogOnceForKey([@"MGStr_Build_" stringByAppendingString:key])) {
+                SOSWriteLog(@"4b. MobileGestalt.BuildVersion (MGGetStringAnswer)", [NSString stringWithFormat:@"Key: %@ -> Gia: %@", key, gSpoofBuild]);
             }
             return (CFStringRef)CFBridgingRetain([gSpoofBuild copy]);
         }
@@ -324,7 +348,7 @@ static CFStringRef hook_MGGetStringAnswer(CFStringRef property) {
 }
 
 // ============================================================================
-// CỬA 5: sysctlbyname, sysctl (MIB) & uname (C/C++ Security SDK check)
+// CỬA 5: sysctlbyname, sysctl (MIB) & uname (Mở rộng kern.osversion & log chi tiết)
 // ============================================================================
 static int (*orig_sysctlbyname)(const char *name, void *oldp, size_t *oldlenp, void *newp, size_t newlen);
 static int hook_sysctlbyname(const char *name, void *oldp, size_t *oldlenp, void *newp, size_t newlen) {
@@ -346,7 +370,7 @@ static int hook_sysctlbyname(const char *name, void *oldp, size_t *oldlenp, void
                 memcpy(oldp, cStr, needed);
                 *oldlenp = needed;
                 if (SOSShouldLogOnceForKey([NSString stringWithFormat:@"sysctlbyname_%s", name])) {
-                    SOSWriteLog(@"5. sysctlbyname", [NSString stringWithFormat:@"%s -> Gia: %@", name, replacement]);
+                    SOSWriteLog(@"5. sysctlbyname (kern.osversion/osrelease)", [NSString stringWithFormat:@"%s -> Gia: %@", name, replacement]);
                 }
             }
         }
@@ -362,10 +386,10 @@ static int hook_sysctl(int *name, u_int namelen, void *oldp, size_t *oldlenp, vo
         NSString *label = nil;
         if (name[1] == KERN_OSVERSION) {
             replacement = gSpoofBuild;
-            label = @"CTL_KERN.KERN_OSVERSION";
+            label = @"CTL_KERN.KERN_OSVERSION (kern.osversion)";
         } else if (name[1] == KERN_OSRELEASE) {
             replacement = gSpoofDarwinRelease;
-            label = @"CTL_KERN.KERN_OSRELEASE";
+            label = @"CTL_KERN.KERN_OSRELEASE (kern.osrelease)";
         }
 
         if (replacement) {
@@ -618,10 +642,11 @@ static NSURLRequest *SOSSanitizeURLRequest(NSURLRequest *request) {
         BOOL appSelected = [enabledApps[gBundleID] boolValue];
         if (!appSelected) return;
 
-        // Lưu phiên bản thật trước khi hook để phục vụ lọc chuỗi User-Agent / Header
+        // Lưu phiên bản & build thật trước khi hook để phục vụ lọc chuỗi User-Agent / Header
         NSDictionary *realSysDict = [NSDictionary dictionaryWithContentsOfFile:@"/System/Library/CoreServices/SystemVersion.plist"];
         gRealOSVersion = [realSysDict[@"ProductVersion"] copy] ?: @"16.3.1";
         gRealOSVersionUnderscore = [gRealOSVersion stringByReplacingOccurrencesOfString:@"." withString:@"_"];
+        gRealBuildVersion = [realSysDict[@"ProductBuildVersion"] copy] ?: @"";
 
         // Đọc version đã chọn (mặc định 18.0)
         NSString *selectedVer = prefs[@"spoofVersion"];
@@ -685,7 +710,7 @@ static NSURLRequest *SOSSanitizeURLRequest(NSURLRequest *request) {
         MSHookFunction((void *)sysctl, (void *)hook_sysctl, (void **)&orig_sysctl);
         MSHookFunction((void *)uname, (void *)hook_uname, (void **)&orig_uname);
 
-        SOSWriteLog(@"0. KHOI TAO TWEAK", [NSString stringWithFormat:@"Ban %@ | Nap vao %@ | Goc: %@ -> Gia: iOS %@ (Build %@, Darwin %@)", TWEAK_VERSION_TAG, gBundleID, gRealOSVersion, gSpoofVersion, gSpoofBuild, gSpoofDarwinRelease]);
+        SOSWriteLog(@"0. KHOI TAO TWEAK", [NSString stringWithFormat:@"Ban %@ | Nap vao %@ | Goc: %@ (%@) -> Gia: iOS %@ (Build %@, Darwin %@)", TWEAK_VERSION_TAG, gBundleID, gRealOSVersion, gRealBuildVersion, gSpoofVersion, gSpoofBuild, gSpoofDarwinRelease]);
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), NOTIFY_SYNC_LOGS, NULL, NULL, YES);
     }
 }

@@ -8,7 +8,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>Kích hoạt chung (v1.0.5)</string>
+			<string>Kích hoạt chung (v1.0.6)</string>
 			<key>footerText</key>
 			<string>Bật công tắc này và chọn ứng dụng cần giả lập ở danh sách bên dưới. Lưu ý: Nếu dùng vnodebypass, hãy mở app/game trước (khi vnodebypass tắt) rồi mới bật vnodebypass ngay sau đó.</string>
 		</dict>
@@ -143,6 +143,6 @@
 		</dict>
 	</array>
 	<key>title</key>
-	<string>Giả lập iOS 18 (v1.0.5)</string>
+	<string>Giả lập iOS 18 (v1.0.6)</string>
 </dict>
 </plist>
