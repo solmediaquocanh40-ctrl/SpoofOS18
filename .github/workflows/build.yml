@@ -7,27 +7,23 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install build dependencies
+      - name: Install ldid
         run: |
-          sudo apt-get update
-          sudo apt-get install -y fakeroot dpkg-dev git curl unzip clang lld llvm perl
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install ldid
 
-      - name: Setup Theos & iOS 16.5 SDK
+      - name: Setup Theos & Patched iOS SDKs
         run: |
-          git clone --depth=1 --recursive https://github.com/theos/theos.git ~/theos
-          mkdir -p ~/theos/sdks
-          curl -fL https://github.com/xybp888/iOS-SDKs/releases/download/iOS-SDKs/iPhoneOS16.5.sdk.zip -o /tmp/sdk.zip
-          unzip -q /tmp/sdk.zip -d ~/theos/sdks/
-          rm -f /tmp/sdk.zip
+          git clone --depth=1 --recursive https://github.com/theos/theos.git "$HOME/theos"
+          rm -rf "$HOME/theos/sdks"
+          git clone --depth=1 https://github.com/theos/sdks.git "$HOME/theos/sdks"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
 
       - name: Build Rootless DEB
-        env:
-          THEOS: /home/runner/theos
         run: |
           make clean package FINALPACKAGE=1
           ls -lh packages/
