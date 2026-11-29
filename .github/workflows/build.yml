@@ -1,0 +1,39 @@
+name: Build SpoofOS18 Rootless DEB
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot dpkg-dev git curl unzip clang lld llvm perl
+
+      - name: Setup Theos & iOS 16.5 SDK
+        run: |
+          git clone --depth=1 --recursive https://github.com/theos/theos.git ~/theos
+          mkdir -p ~/theos/sdks
+          curl -fL https://github.com/xybp888/iOS-SDKs/releases/download/iOS-SDKs/iPhoneOS16.5.sdk.zip -o /tmp/sdk.zip
+          unzip -q /tmp/sdk.zip -d ~/theos/sdks/
+          rm -f /tmp/sdk.zip
+
+      - name: Build Rootless DEB
+        env:
+          THEOS: /home/runner/theos
+        run: |
+          make clean package FINALPACKAGE=1
+          ls -lh packages/
+
+      - name: Upload DEB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpoofOS18-Rootless-DEB
+          path: packages/*.deb
