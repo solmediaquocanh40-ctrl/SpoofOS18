@@ -1,4 +1,5 @@
+#import <Preferences/PSViewController.h>
 #import <UIKit/UIKit.h>
 
-@interface SOSAppListController : UITableViewController <UISearchResultsUpdating>
+@interface SOSAppListController : PSViewController <UITableViewDelegate, UITableViewDataSource, UISearchResultsUpdating>
 @end
