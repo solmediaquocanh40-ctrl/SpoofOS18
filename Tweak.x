@@ -7,7 +7,7 @@
 #import <objc/runtime.h>
 #import <substrate.h>
 
-#define TWEAK_VERSION_TAG @"1.0.5 (v10)"
+#define TWEAK_VERSION_TAG @"1.0.5 (v11)"
 #define PREFS_DOMAIN @"com.vn.spoofos18"
 #define ROOTLESS_PREFS_PATH @"/var/jb/var/mobile/Library/Preferences/com.vn.spoofos18.plist"
 #define ROOTFUL_PREFS_PATH @"/var/mobile/Library/Preferences/com.vn.spoofos18.plist"
@@ -130,7 +130,7 @@ static NSString *SOSSanitizeStringValue(NSString *input) {
 
     // Thay thế chuỗi Darwin/21.x, Darwin/22.x (iOS 15-16) sang Darwin của iOS đích
     if ([out rangeOfString:@"Darwin/"].location != NSNotFound) {
-        NSRegularExpression *rxDarwin = [NSRegularExpression regularExpressionWithPattern:@"Darwin/2[0-3]\.[0-9]+(\.[0-9]+)?" options:0 error:nil];
+        NSRegularExpression *rxDarwin = [NSRegularExpression regularExpressionWithPattern:@"Darwin/2[0-3]\\.[0-9]+(\\.[0-9]+)?" options:0 error:nil];
         if (rxDarwin) {
             out = [rxDarwin stringByReplacingMatchesInString:out options:0 range:NSMakeRange(0, out.length) withTemplate:[NSString stringWithFormat:@"Darwin/%@", gSpoofDarwinRelease]];
         }
@@ -138,7 +138,7 @@ static NSString *SOSSanitizeStringValue(NSString *input) {
 
     // Thay thế CFNetwork/13xx hoặc 140x (iOS 15-16) sang CFNetwork của iOS đích
     if ([out containsString:@"CFNetwork/"]) {
-        NSRegularExpression *rxCFNet = [NSRegularExpression regularExpressionWithPattern:@"CFNetwork/1[2-4][0-9]{2}(\.[0-9]+)*" options:0 error:nil];
+        NSRegularExpression *rxCFNet = [NSRegularExpression regularExpressionWithPattern:@"CFNetwork/1[2-4][0-9]{2}(\\.[0-9]+)*" options:0 error:nil];
         if (rxCFNet) {
             out = [rxCFNet stringByReplacingMatchesInString:out options:0 range:NSMakeRange(0, out.length) withTemplate:[NSString stringWithFormat:@"CFNetwork/%@", gSpoofCFNetworkVer]];
         }
