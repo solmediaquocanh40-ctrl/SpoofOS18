@@ -25,7 +25,10 @@ jobs:
 
       - name: Build Rootless DEB
         run: |
-          make clean package FINALPACKAGE=1
+          SDK_DIR=$(ls -d "$HOME/theos/sdks"/iPhoneOS*.sdk | sort -V | tail -n 1)
+          SDK_VER=$(basename "$SDK_DIR" | sed -E 's/iPhoneOS([0-9.]+)\.sdk/\1/')
+          echo "Using Patched SDK: $SDK_DIR (version $SDK_VER)"
+          make clean package FINALPACKAGE=1 TARGET="iphone:clang:${SDK_VER}:15.0"
           ls -lh packages/
 
       - name: Upload DEB Artifact
