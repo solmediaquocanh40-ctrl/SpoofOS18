@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Kích hoạt chung</string>
+			<key>footerText</key>
+			<string>Bật công tắc này và chọn ứng dụng cần giả lập ở danh sách bên dưới. Lưu ý: Nếu dùng vnodebypass, hãy mở app/game trước rồi mới bật vnodebypass sau.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.vn.spoofos18</string>
+			<key>key</key>
+			<string>enabled</string>
+			<key>label</key>
+			<string>Bật Giả lập iOS</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Phạm vi áp dụng</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>detail</key>
+			<string>SOSAppListController</string>
+			<key>isController</key>
+			<true/>
+			<key>label</key>
+			<string>Chọn ứng dụng / Game áp dụng</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Phiên bản iOS giả lập</string>
+			<key>footerText</key>
+			<string>Mặc định chọn iOS 18.0 (Build 22A3354). Mọi hàm hệ thống sẽ trả về đồng bộ đúng cặp Version và Build.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<string>18.0</string>
+			<key>defaults</key>
+			<string>com.vn.spoofos18</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>spoofVersion</string>
+			<key>label</key>
+			<string>Phiên bản đích</string>
+			<key>validTitles</key>
+			<array>
+				<string>iOS 17.0 (21A329)</string>
+				<string>iOS 17.1 (21B74)</string>
+				<string>iOS 17.2 (21C62)</string>
+				<string>iOS 17.3 (21D50)</string>
+				<string>iOS 17.4 (21E219)</string>
+				<string>iOS 17.5 (21F79)</string>
+				<string>iOS 17.6 (21G80)</string>
+				<string>iOS 17.7 (21H16)</string>
+				<string>iOS 18.0 (22A3354 - Mặc định)</string>
+				<string>iOS 18.0.1 (22A3370)</string>
+				<string>iOS 18.1 (22B83)</string>
+				<string>iOS 18.1.1 (22B91)</string>
+				<string>iOS 18.2 (22C152)</string>
+				<string>iOS 18.2.1 (22C161)</string>
+				<string>iOS 18.3 (22D63)</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<string>17.0</string>
+				<string>17.1</string>
+				<string>17.2</string>
+				<string>17.3</string>
+				<string>17.4</string>
+				<string>17.5</string>
+				<string>17.6</string>
+				<string>17.7</string>
+				<string>18.0</string>
+				<string>18.0.1</string>
+				<string>18.1</string>
+				<string>18.1.1</string>
+				<string>18.2</string>
+				<string>18.2.1</string>
+				<string>18.3</string>
+			</array>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Log chẩn đoán</string>
+			<key>footerText</key>
+			<string>Tự động thu thập log từ sandbox của từng ứng dụng đã chọn để biết game đã kiểm tra qua những cửa nào.</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>viewLogAction</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Xem nội dung Log trực tiếp</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>copyLogAction</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Copy toàn bộ Log</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>shareLogAction</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Chia sẻ file Log</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>clearLogAction</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Xóa Log cũ</string>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>Giả lập iOS 18</string>
+</dict>
+</plist>

@@ -1,0 +1,9 @@
+Package: com.vn.spoofos18
+Name: SpoofOS18
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: Gia lap phien ban iOS 17.0 - 18.3 theo tung ung dung kem log chan doan.
+Maintainer: Developer
+Author: Developer
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader
