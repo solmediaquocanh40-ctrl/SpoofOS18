@@ -8,7 +8,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>Kích hoạt chung (v1.0.6)</string>
+			<string>Kích hoạt chung (v1.0.7)</string>
 			<key>footerText</key>
 			<string>Bật công tắc này và chọn ứng dụng cần giả lập ở danh sách bên dưới. Lưu ý: Nếu dùng vnodebypass, hãy mở app/game trước (khi vnodebypass tắt) rồi mới bật vnodebypass ngay sau đó.</string>
 		</dict>
@@ -48,7 +48,7 @@
 			<key>label</key>
 			<string>Phiên bản iOS giả lập</string>
 			<key>footerText</key>
-			<string>Mặc định chọn iOS 18.0 (Build 22A3354). Đồng bộ cả Version, Build, Darwin release và HTTP User-Agent.</string>
+			<string>Mặc định chọn iOS 18.0 (Build 22A3354). Đồng bộ Version, Build, Darwin release/version, sysctl tầng C và SystemVersion.plist.</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -143,6 +143,6 @@
 		</dict>
 	</array>
 	<key>title</key>
-	<string>Giả lập iOS 18 (v1.0.6)</string>
+	<string>Giả lập iOS 18 (v1.0.7)</string>
 </dict>
 </plist>

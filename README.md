@@ -1,7 +1,7 @@
-# SpoofOS18 v1.0.6 (Rootless iOS 15 - 16.x | arm64 & arm64e)
+# SpoofOS18 v1.0.7 (v13 Diagnostic Build)
 
-Tweak giả lập phiên bản iOS (`17.0` → `18.3`, mặc định `18.0` / Build `22A3354`) theo từng ứng dụng/game được chọn.
-- Hỗ trợ kiến trúc kép `arm64` + `arm64e`.
-- Giao diện Cài đặt tiếng Việt chuẩn `PSViewController` kèm tự quét app và thêm Bundle ID thủ công.
-- Mở rộng log & hook cho `MobileGestalt` (`OSVersion`, `BuildVersion`, `SupplementalBuildVersion`), `NSProcessInfo` và `sysctl` (`kern.osversion`).
-- Cầu nối thu thập log xuyên sandbox qua `SpringBoard`.
+Tweak giả lập phiên bản iOS (`17.0` → `18.3`, mặc định `18.0` / Build `22A3354`) kèm chẩn đoán đầy đủ tầng C & Objective-C:
+- `uname.release` & `uname.version` (chuỗi `Darwin Kernel Version ...`).
+- `sysctl` & `sysctlbyname`: `kern.osversion`, `kern.osrelease`, `kern.version`, `kern.osproductversion`.
+- Redirect an toàn `/System/Library/CoreServices/SystemVersion.plist` ở tầng `fopen`, `open`, `openat`, `stat`, `access` sang file plist giả trong `NSTemporaryDirectory()` của sandbox app.
+- Log tên các `sysctl` và `objc_getClass` / `NSClassFromString` liên quan đến kiểm tra OS để bắt chính xác điểm app chặn.

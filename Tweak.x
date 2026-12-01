@@ -3,11 +3,15 @@
 #import <sys/sysctl.h>
 #import <sys/utsname.h>
 #import <sys/stat.h>
+#import <fcntl.h>
+#import <unistd.h>
+#import <stdarg.h>
+#import <stdio.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
 #import <substrate.h>
 
-#define TWEAK_VERSION_TAG @"1.0.6 (v12)"
+#define TWEAK_VERSION_TAG @"1.0.7 (v13)"
 #define PREFS_DOMAIN @"com.vn.spoofos18"
 #define ROOTLESS_PREFS_PATH @"/var/jb/var/mobile/Library/Preferences/com.vn.spoofos18.plist"
 #define ROOTFUL_PREFS_PATH @"/var/mobile/Library/Preferences/com.vn.spoofos18.plist"
@@ -26,6 +30,7 @@ static NSString *gSpoofVersion = @"18.0";
 static NSString *gSpoofVersionUnderscore = @"18_0";
 static NSString *gSpoofBuild = @"22A3354";
 static NSString *gSpoofDarwinRelease = @"24.0.0";
+static NSString *gSpoofKernelVersion = @"Darwin Kernel Version 24.0.0: Mon Aug 12 20:51:54 PDT 2024; root:xnu-11215.1.10~2/RELEASE_ARM64_T8101";
 static NSString *gSpoofCFNetworkVer = @"1568.100.1";
 static NSInteger gMajorVersion = 18;
 static NSInteger gMinorVersion = 0;
@@ -33,33 +38,115 @@ static NSInteger gPatchVersion = 0;
 
 static NSData *gSpoofSystemVersionPlistData = nil;
 static NSString *gAppLocalLogPath = nil;
+static NSString *gFakeSystemVersionPlistPath = nil;
+static char gFakeSystemVersionPlistCStr[PATH_MAX] = {0};
+static BOOL gFakeSystemVersionPlistReady = NO;
+
 static dispatch_queue_t gLogQueue = nil;
 static CFAbsoluteTime gLastNotifyTime = 0;
 static NSMutableSet<NSString *> *gLoggedKeys = nil;
+
+// Chống đệ quy khi hook các hàm C cấp thấp (fopen/open/stat/sysctl)
+static __thread BOOL tInHookGuard = NO;
 
 @interface LSApplicationProxy : NSObject
 + (instancetype)applicationProxyForIdentifier:(NSString *)identifier;
 @property (nonatomic, readonly) NSURL *dataContainerURL;
 @end
 
-// Bảng ánh xạ chuẩn 1-1: Version -> Build, Darwin Release & CFNetwork Version
+// Bảng ánh xạ chuẩn 1-1: Version -> Build, Darwin Release, Kernel Version & CFNetwork Version
 static NSDictionary *SOSVersionBuildMap(void) {
     return @{
-        @"17.0":   @{@"build": @"21A329",  @"darwin": @"23.0.0", @"cfnet": @"1474"},
-        @"17.1":   @{@"build": @"21B74",   @"darwin": @"23.1.0", @"cfnet": @"1485"},
-        @"17.2":   @{@"build": @"21C62",   @"darwin": @"23.2.0", @"cfnet": @"1490.0.4"},
-        @"17.3":   @{@"build": @"21D50",   @"darwin": @"23.3.0", @"cfnet": @"1492.0.1"},
-        @"17.4":   @{@"build": @"21E219",  @"darwin": @"23.4.0", @"cfnet": @"1494.0.7"},
-        @"17.5":   @{@"build": @"21F79",   @"darwin": @"23.5.0", @"cfnet": @"1496.0.7"},
-        @"17.6":   @{@"build": @"21G80",   @"darwin": @"23.6.0", @"cfnet": @"1498.700.2"},
-        @"17.7":   @{@"build": @"21H16",   @"darwin": @"23.6.0", @"cfnet": @"1498.700.2"},
-        @"18.0":   @{@"build": @"22A3354", @"darwin": @"24.0.0", @"cfnet": @"1568.100.1"},
-        @"18.0.1": @{@"build": @"22A3370", @"darwin": @"24.0.0", @"cfnet": @"1568.100.1"},
-        @"18.1":   @{@"build": @"22B83",   @"darwin": @"24.1.0", @"cfnet": @"1568.200.51"},
-        @"18.1.1": @{@"build": @"22B91",   @"darwin": @"24.1.0", @"cfnet": @"1568.200.51"},
-        @"18.2":   @{@"build": @"22C152",  @"darwin": @"24.2.0", @"cfnet": @"1568.300.101"},
-        @"18.2.1": @{@"build": @"22C161",  @"darwin": @"24.2.0", @"cfnet": @"1568.300.101"},
-        @"18.3":   @{@"build": @"22D63",   @"darwin": @"24.3.0", @"cfnet": @"3826.400.120"}
+        @"17.0":   @{
+            @"build": @"21A329",
+            @"darwin": @"23.0.0",
+            @"kver": @"Darwin Kernel Version 23.0.0: Fri Sep 15 14:41:43 PDT 2023; root:xnu-10002.1.13~1/RELEASE_ARM64_T8101",
+            @"cfnet": @"1474"
+        },
+        @"17.1":   @{
+            @"build": @"21B74",
+            @"darwin": @"23.1.0",
+            @"kver": @"Darwin Kernel Version 23.1.0: Mon Oct  9 21:27:24 PDT 2023; root:xnu-10002.41.9~6/RELEASE_ARM64_T8101",
+            @"cfnet": @"1485"
+        },
+        @"17.2":   @{
+            @"build": @"21C62",
+            @"darwin": @"23.2.0",
+            @"kver": @"Darwin Kernel Version 23.2.0: Wed Nov 15 21:53:18 PST 2023; root:xnu-10002.61.3~2/RELEASE_ARM64_T8101",
+            @"cfnet": @"1490.0.4"
+        },
+        @"17.3":   @{
+            @"build": @"21D50",
+            @"darwin": @"23.3.0",
+            @"kver": @"Darwin Kernel Version 23.3.0: Wed Dec 20 21:30:27 PST 2023; root:xnu-10002.81.5~7/RELEASE_ARM64_T8101",
+            @"cfnet": @"1492.0.1"
+        },
+        @"17.4":   @{
+            @"build": @"21E219",
+            @"darwin": @"23.4.0",
+            @"kver": @"Darwin Kernel Version 23.4.0: Wed Feb 21 21:44:43 PST 2024; root:xnu-10063.101.15~2/RELEASE_ARM64_T8101",
+            @"cfnet": @"1494.0.7"
+        },
+        @"17.5":   @{
+            @"build": @"21F79",
+            @"darwin": @"23.5.0",
+            @"kver": @"Darwin Kernel Version 23.5.0: Wed May  1 20:16:51 PDT 2024; root:xnu-10063.121.3~5/RELEASE_ARM64_T8101",
+            @"cfnet": @"1496.0.7"
+        },
+        @"17.6":   @{
+            @"build": @"21G80",
+            @"darwin": @"23.6.0",
+            @"kver": @"Darwin Kernel Version 23.6.0: Mon Jul 29 21:14:30 PDT 2024; root:xnu-10063.141.1~2/RELEASE_ARM64_T8101",
+            @"cfnet": @"1498.700.2"
+        },
+        @"17.7":   @{
+            @"build": @"21H16",
+            @"darwin": @"23.6.0",
+            @"kver": @"Darwin Kernel Version 23.6.0: Wed Jul 31 20:48:52 PDT 2024; root:xnu-10063.141.1.700.5~1/RELEASE_ARM64_T8101",
+            @"cfnet": @"1498.700.2"
+        },
+        @"18.0":   @{
+            @"build": @"22A3354",
+            @"darwin": @"24.0.0",
+            @"kver": @"Darwin Kernel Version 24.0.0: Mon Aug 12 20:51:54 PDT 2024; root:xnu-11215.1.10~2/RELEASE_ARM64_T8101",
+            @"cfnet": @"1568.100.1"
+        },
+        @"18.0.1": @{
+            @"build": @"22A3370",
+            @"darwin": @"24.0.0",
+            @"kver": @"Darwin Kernel Version 24.0.0: Tue Sep 24 23:39:07 PDT 2024; root:xnu-11215.1.12~1/RELEASE_ARM64_T8101",
+            @"cfnet": @"1568.100.1"
+        },
+        @"18.1":   @{
+            @"build": @"22B83",
+            @"darwin": @"24.1.0",
+            @"kver": @"Darwin Kernel Version 24.1.0: Thu Oct 10 21:05:14 PDT 2024; root:xnu-11215.41.3~2/RELEASE_ARM64_T8101",
+            @"cfnet": @"1568.200.51"
+        },
+        @"18.1.1": @{
+            @"build": @"22B91",
+            @"darwin": @"24.1.0",
+            @"kver": @"Darwin Kernel Version 24.1.0: Thu Nov 14 18:15:21 PST 2024; root:xnu-11215.41.3~13/RELEASE_ARM64_T8101",
+            @"cfnet": @"1568.200.51"
+        },
+        @"18.2":   @{
+            @"build": @"22C152",
+            @"darwin": @"24.2.0",
+            @"kver": @"Darwin Kernel Version 24.2.0: Fri Dec  6 19:02:41 PST 2024; root:xnu-11215.61.5~2/RELEASE_ARM64_T8101",
+            @"cfnet": @"1568.300.101"
+        },
+        @"18.2.1": @{
+            @"build": @"22C161",
+            @"darwin": @"24.2.0",
+            @"kver": @"Darwin Kernel Version 24.2.0: Thu Dec 19 20:28:11 PST 2024; root:xnu-11215.61.5~6/RELEASE_ARM64_T8101",
+            @"cfnet": @"1568.300.101"
+        },
+        @"18.3":   @{
+            @"build": @"22D63",
+            @"darwin": @"24.3.0",
+            @"kver": @"Darwin Kernel Version 24.3.0: Thu Jan  2 20:24:16 PST 2025; root:xnu-11215.81.4~3/RELEASE_ARM64_T8101",
+            @"cfnet": @"3826.400.120"
+        }
     };
 }
 
@@ -73,6 +160,7 @@ static NSDictionary *SOSLoadPrefs(void) {
 
 static void SOSAppendDataToFile(NSData *data, NSString *filePath) {
     if (!data || !filePath) return;
+    tInHookGuard = YES;
     NSFileManager *fm = [NSFileManager defaultManager];
     if (![fm fileExistsAtPath:filePath]) {
         [data writeToFile:filePath atomically:YES];
@@ -84,6 +172,7 @@ static void SOSAppendDataToFile(NSData *data, NSString *filePath) {
             [fh closeFile];
         }
     }
+    tInHookGuard = NO;
 }
 
 static void SOSWriteLog(NSString *gate, NSString *detail) {
@@ -98,11 +187,10 @@ static void SOSWriteLog(NSString *gate, NSString *detail) {
         NSData *data = [line dataUsingEncoding:NSUTF8StringEncoding];
         if (!data) return;
 
-        // Chỉ ghi vào file tạm trong sandbox app (SpringBoard sẽ gom ra SHARED_LOG_PATH để tránh trùng dòng)
         SOSAppendDataToFile(data, gAppLocalLogPath);
 
         CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-        if (now - gLastNotifyTime >= 0.6) {
+        if (now - gLastNotifyTime >= 0.5) {
             gLastNotifyTime = now;
             CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), NOTIFY_SYNC_LOGS, NULL, NULL, YES);
         }
@@ -116,6 +204,12 @@ static BOOL SOSShouldLogOnceForKey(NSString *uniqueKey) {
         [gLoggedKeys addObject:uniqueKey];
         return YES;
     }
+}
+
+static inline BOOL SOSIsSystemVersionPath(const char *path) {
+    if (!path) return NO;
+    return (strcmp(path, "/System/Library/CoreServices/SystemVersion.plist") == 0 ||
+            strcmp(path, "/System/Library/CoreServices/SystemVersion-embedded.plist") == 0);
 }
 
 static NSString *SOSSanitizeStringValue(NSString *input) {
@@ -132,7 +226,6 @@ static NSString *SOSSanitizeStringValue(NSString *input) {
         out = [out stringByReplacingOccurrencesOfString:gRealBuildVersion withString:gSpoofBuild];
     }
 
-    // Thay thế chuỗi Darwin/21.x, Darwin/22.x, Darwin/23.x sang Darwin của iOS đích
     if ([out rangeOfString:@"Darwin/"].location != NSNotFound) {
         NSRegularExpression *rxDarwin = [NSRegularExpression regularExpressionWithPattern:@"Darwin/2[0-3]\\.[0-9]+(\\.[0-9]+)?" options:0 error:nil];
         if (rxDarwin) {
@@ -140,7 +233,6 @@ static NSString *SOSSanitizeStringValue(NSString *input) {
         }
     }
 
-    // Thay thế CFNetwork/13xx hoặc 140x sang CFNetwork của iOS đích
     if ([out containsString:@"CFNetwork/"]) {
         NSRegularExpression *rxCFNet = [NSRegularExpression regularExpressionWithPattern:@"CFNetwork/1[2-4][0-9]{2}(\\.[0-9]+)*" options:0 error:nil];
         if (rxCFNet) {
@@ -236,7 +328,7 @@ static void SOSDarwinCallback(CFNotificationCenterRef center, void *observer, CF
 %end
 
 // ============================================================================
-// CỬA 2: NSProcessInfo (Mở rộng đầy đủ OSVersion, VersionString & isAtLeast)
+// CỬA 2: NSProcessInfo
 // ============================================================================
 %hook NSProcessInfo
 - (NSOperatingSystemVersion)operatingSystemVersion {
@@ -285,7 +377,7 @@ static void SOSDarwinCallback(CFNotificationCenterRef center, void *observer, CF
 %end
 
 // ============================================================================
-// CỬA 3 & 4: MobileGestalt (OSVersion, ProductVersion, BuildVersion, SupplementalBuildVersion)
+// CỬA 3 & 4: MobileGestalt
 // ============================================================================
 static BOOL SOSIsOSVersionKey(NSString *key) {
     return ([key isEqualToString:@"ProductVersion"] ||
@@ -348,81 +440,213 @@ static CFStringRef hook_MGGetStringAnswer(CFStringRef property) {
 }
 
 // ============================================================================
-// CỬA 5: sysctlbyname, sysctl (MIB) & uname (Mở rộng kern.osversion & log chi tiết)
+// CỬA 5: sysctlbyname, sysctl (MIB) & uname (release + version + osproductversion + kern.version)
 // ============================================================================
+static NSString *SOSReplacementForSysctlName(const char *name) {
+    if (!name) return nil;
+    if (strcmp(name, "kern.osversion") == 0) return gSpoofBuild;
+    if (strcmp(name, "kern.osrelease") == 0) return gSpoofDarwinRelease;
+    if (strcmp(name, "kern.version") == 0) return gSpoofKernelVersion;
+    if (strcmp(name, "kern.osproductversion") == 0) return gSpoofVersion;
+    return nil;
+}
+
 static int (*orig_sysctlbyname)(const char *name, void *oldp, size_t *oldlenp, void *newp, size_t newlen);
 static int hook_sysctlbyname(const char *name, void *oldp, size_t *oldlenp, void *newp, size_t newlen) {
-    int ret = orig_sysctlbyname(name, oldp, oldlenp, newp, newlen);
-    if (ret == 0 && name && gIsActiveForCurrentApp) {
-        NSString *replacement = nil;
-        if (strcmp(name, "kern.osversion") == 0) {
-            replacement = gSpoofBuild;
-        } else if (strcmp(name, "kern.osrelease") == 0) {
-            replacement = gSpoofDarwinRelease;
-        }
+    if (tInHookGuard || !gIsActiveForCurrentApp || !name) {
+        return orig_sysctlbyname(name, oldp, oldlenp, newp, newlen);
+    }
 
-        if (replacement) {
-            const char *cStr = [replacement UTF8String];
-            size_t needed = strlen(cStr) + 1;
-            if (oldp == NULL) {
-                if (oldlenp) *oldlenp = needed;
-            } else if (oldlenp && *oldlenp >= needed) {
-                memcpy(oldp, cStr, needed);
+    NSString *replacement = SOSReplacementForSysctlName(name);
+    if (replacement) {
+        const char *cStr = [replacement UTF8String];
+        size_t needed = strlen(cStr) + 1;
+        if (oldp == NULL) {
+            if (oldlenp) *oldlenp = needed;
+            return 0;
+        }
+        if (oldlenp) {
+            if (*oldlenp < needed) {
                 *oldlenp = needed;
-                if (SOSShouldLogOnceForKey([NSString stringWithFormat:@"sysctlbyname_%s", name])) {
-                    SOSWriteLog(@"5. sysctlbyname (kern.osversion/osrelease)", [NSString stringWithFormat:@"%s -> Gia: %@", name, replacement]);
-                }
+                errno = ENOMEM;
+                return -1;
             }
+            memcpy(oldp, cStr, needed);
+            *oldlenp = needed;
+            if (SOSShouldLogOnceForKey([NSString stringWithFormat:@"sysctlbyname_%s", name])) {
+                SOSWriteLog(@"5. sysctlbyname", [NSString stringWithFormat:@"%s -> Gia: %@", name, replacement]);
+            }
+            return 0;
         }
     }
-    return ret;
+
+    // Ghi log các khóa sysctl liên quan đến OS/kern chưa nằm trong danh sách thay thế
+    if (strncmp(name, "kern.", 5) == 0 &&
+        (strstr(name, "os") != NULL || strstr(name, "ver") != NULL || strstr(name, "build") != NULL)) {
+        if (SOSShouldLogOnceForKey([NSString stringWithFormat:@"sysctlbyname_other_%s", name])) {
+            SOSWriteLog(@"5x. sysctlbyname (Chua hook)", [NSString stringWithFormat:@"App hoi: %s", name]);
+        }
+    }
+
+    return orig_sysctlbyname(name, oldp, oldlenp, newp, newlen);
 }
 
 static int (*orig_sysctl)(int *name, u_int namelen, void *oldp, size_t *oldlenp, void *newp, size_t newlen);
 static int hook_sysctl(int *name, u_int namelen, void *oldp, size_t *oldlenp, void *newp, size_t newlen) {
-    int ret = orig_sysctl(name, namelen, oldp, oldlenp, newp, newlen);
-    if (ret == 0 && name && namelen == 2 && name[0] == CTL_KERN && gIsActiveForCurrentApp) {
-        NSString *replacement = nil;
-        NSString *label = nil;
-        if (name[1] == KERN_OSVERSION) {
-            replacement = gSpoofBuild;
-            label = @"CTL_KERN.KERN_OSVERSION (kern.osversion)";
-        } else if (name[1] == KERN_OSRELEASE) {
-            replacement = gSpoofDarwinRelease;
-            label = @"CTL_KERN.KERN_OSRELEASE (kern.osrelease)";
-        }
+    if (tInHookGuard || !gIsActiveForCurrentApp || !name || namelen < 2 || name[0] != CTL_KERN) {
+        return orig_sysctl(name, namelen, oldp, oldlenp, newp, newlen);
+    }
 
-        if (replacement) {
-            const char *cStr = [replacement UTF8String];
-            size_t needed = strlen(cStr) + 1;
-            if (oldp == NULL) {
-                if (oldlenp) *oldlenp = needed;
-            } else if (oldlenp && *oldlenp >= needed) {
-                memcpy(oldp, cStr, needed);
+    NSString *replacement = nil;
+    NSString *label = nil;
+    if (name[1] == KERN_OSVERSION) {
+        replacement = gSpoofBuild;
+        label = @"CTL_KERN.KERN_OSVERSION (kern.osversion)";
+    } else if (name[1] == KERN_OSRELEASE) {
+        replacement = gSpoofDarwinRelease;
+        label = @"CTL_KERN.KERN_OSRELEASE (kern.osrelease)";
+    } else if (name[1] == KERN_VERSION) {
+        replacement = gSpoofKernelVersion;
+        label = @"CTL_KERN.KERN_VERSION (kern.version)";
+    }
+
+    if (replacement) {
+        const char *cStr = [replacement UTF8String];
+        size_t needed = strlen(cStr) + 1;
+        if (oldp == NULL) {
+            if (oldlenp) *oldlenp = needed;
+            return 0;
+        }
+        if (oldlenp) {
+            if (*oldlenp < needed) {
                 *oldlenp = needed;
-                if (SOSShouldLogOnceForKey(label)) {
-                    SOSWriteLog(@"5a. sysctl (MIB)", [NSString stringWithFormat:@"%@ -> Gia: %@", label, replacement]);
-                }
+                errno = ENOMEM;
+                return -1;
             }
+            memcpy(oldp, cStr, needed);
+            *oldlenp = needed;
+            if (SOSShouldLogOnceForKey(label)) {
+                SOSWriteLog(@"5a. sysctl (MIB)", [NSString stringWithFormat:@"%@ -> Gia: %@", label, replacement]);
+            }
+            return 0;
         }
     }
-    return ret;
+
+    return orig_sysctl(name, namelen, oldp, oldlenp, newp, newlen);
 }
 
 static int (*orig_uname)(struct utsname *buf);
 static int hook_uname(struct utsname *buf) {
     int ret = orig_uname(buf);
-    if (ret == 0 && buf && gIsActiveForCurrentApp) {
+    if (ret == 0 && buf && gIsActiveForCurrentApp && !tInHookGuard) {
+        char origRel[sizeof(buf->release)];
+        char origVer[sizeof(buf->version)];
+        strlcpy(origRel, buf->release, sizeof(origRel));
+        strlcpy(origVer, buf->version, sizeof(origVer));
+
         strlcpy(buf->release, [gSpoofDarwinRelease UTF8String], sizeof(buf->release));
-        if (SOSShouldLogOnceForKey(@"uname")) {
-            SOSWriteLog(@"5b. uname", [NSString stringWithFormat:@"release -> Gia: %@", gSpoofDarwinRelease]);
+        strlcpy(buf->version, [gSpoofKernelVersion UTF8String], sizeof(buf->version));
+
+        if (SOSShouldLogOnceForKey(@"uname_full")) {
+            SOSWriteLog(@"5b. uname (release + version)",
+                        [NSString stringWithFormat:@"release: %s -> %@ | version: %s -> %@",
+                         origRel, gSpoofDarwinRelease, origVer, gSpoofKernelVersion]);
         }
     }
     return ret;
 }
 
 // ============================================================================
-// CỬA 6: SystemVersion.plist (NSDictionary & NSData an toàn, không hook fopen)
+// CỬA 6: Redirect an toàn SystemVersion.plist ở tầng C (fopen / open / openat / stat / access)
+// ============================================================================
+static FILE *(*orig_fopen)(const char *filename, const char *mode);
+static FILE *hook_fopen(const char *filename, const char *mode) {
+    if (!tInHookGuard && gIsActiveForCurrentApp && gFakeSystemVersionPlistReady && SOSIsSystemVersionPath(filename)) {
+        if (SOSShouldLogOnceForKey([NSString stringWithFormat:@"fopen_%s", filename])) {
+            SOSWriteLog(@"6a. C-Layer fopen(SystemVersion.plist)",
+                        [NSString stringWithFormat:@"Redirect %s -> %s", filename, gFakeSystemVersionPlistCStr]);
+        }
+        return orig_fopen(gFakeSystemVersionPlistCStr, mode);
+    }
+    return orig_fopen(filename, mode);
+}
+
+static int (*orig_open)(const char *path, int oflag, ...);
+static int hook_open(const char *path, int oflag, ...) {
+    mode_t mode = 0;
+    if (oflag & O_CREAT) {
+        va_list args;
+        va_start(args, oflag);
+        mode = (mode_t)va_arg(args, int);
+        va_end(args);
+    }
+
+    const char *targetPath = path;
+    if (!tInHookGuard && gIsActiveForCurrentApp && gFakeSystemVersionPlistReady && SOSIsSystemVersionPath(path)) {
+        targetPath = gFakeSystemVersionPlistCStr;
+        if (SOSShouldLogOnceForKey([NSString stringWithFormat:@"open_%s", path])) {
+            SOSWriteLog(@"6a2. C-Layer open(SystemVersion.plist)",
+                        [NSString stringWithFormat:@"Redirect %s -> %s", path, gFakeSystemVersionPlistCStr]);
+        }
+    }
+
+    if (oflag & O_CREAT) {
+        return orig_open(targetPath, oflag, mode);
+    }
+    return orig_open(targetPath, oflag);
+}
+
+static int (*orig_openat)(int fd, const char *path, int oflag, ...);
+static int hook_openat(int fd, const char *path, int oflag, ...) {
+    mode_t mode = 0;
+    if (oflag & O_CREAT) {
+        va_list args;
+        va_start(args, oflag);
+        mode = (mode_t)va_arg(args, int);
+        va_end(args);
+    }
+
+    const char *targetPath = path;
+    if (!tInHookGuard && gIsActiveForCurrentApp && gFakeSystemVersionPlistReady && SOSIsSystemVersionPath(path)) {
+        targetPath = gFakeSystemVersionPlistCStr;
+        if (SOSShouldLogOnceForKey([NSString stringWithFormat:@"openat_%s", path])) {
+            SOSWriteLog(@"6a3. C-Layer openat(SystemVersion.plist)",
+                        [NSString stringWithFormat:@"Redirect %s -> %s", path, gFakeSystemVersionPlistCStr]);
+        }
+    }
+
+    if (oflag & O_CREAT) {
+        return orig_openat(fd, targetPath, oflag, mode);
+    }
+    return orig_openat(fd, targetPath, oflag);
+}
+
+static int (*orig_stat)(const char *path, struct stat *buf);
+static int hook_stat(const char *path, struct stat *buf) {
+    if (!tInHookGuard && gIsActiveForCurrentApp && gFakeSystemVersionPlistReady && SOSIsSystemVersionPath(path)) {
+        if (SOSShouldLogOnceForKey([NSString stringWithFormat:@"stat_%s", path])) {
+            SOSWriteLog(@"6a4. C-Layer stat(SystemVersion.plist)",
+                        [NSString stringWithFormat:@"Redirect %s -> %s", path, gFakeSystemVersionPlistCStr]);
+        }
+        return orig_stat(gFakeSystemVersionPlistCStr, buf);
+    }
+    return orig_stat(path, buf);
+}
+
+static int (*orig_access)(const char *path, int mode);
+static int hook_access(const char *path, int mode) {
+    if (!tInHookGuard && gIsActiveForCurrentApp && gFakeSystemVersionPlistReady && SOSIsSystemVersionPath(path)) {
+        if (SOSShouldLogOnceForKey([NSString stringWithFormat:@"access_%s", path])) {
+            SOSWriteLog(@"6a5. C-Layer access(SystemVersion.plist)",
+                        [NSString stringWithFormat:@"Redirect %s -> %s", path, gFakeSystemVersionPlistCStr]);
+        }
+        return orig_access(gFakeSystemVersionPlistCStr, mode);
+    }
+    return orig_access(path, mode);
+}
+
+// ============================================================================
+// CỬA 6B: SystemVersion.plist ở tầng Objective-C (NSDictionary & NSData)
 // ============================================================================
 %hook NSDictionary
 + (id)dictionaryWithContentsOfFile:(NSString *)path {
@@ -511,7 +735,7 @@ static int hook_uname(struct utsname *buf) {
 %end
 
 // ============================================================================
-// CỬA 7: NSBundle hệ thống (kiểm tra bundlePath để tránh đệ quy)
+// CỬA 7: NSBundle hệ thống
 // ============================================================================
 %hook NSBundle
 - (id)objectForInfoDictionaryKey:(NSString *)key {
@@ -530,7 +754,7 @@ static int hook_uname(struct utsname *buf) {
 %end
 
 // ============================================================================
-// CỬA 8: HTTP Request & CFNetwork User-Agent (Chặn server nhận diện Darwin/22.3.0)
+// CỬA 8: HTTP Request & CFNetwork User-Agent
 // ============================================================================
 static NSURLRequest *SOSSanitizeURLRequest(NSURLRequest *request) {
     if (!request || !gIsActiveForCurrentApp) return request;
@@ -608,7 +832,7 @@ static NSURLRequest *SOSSanitizeURLRequest(NSURLRequest *request) {
 %end // end group SpoofHooks
 
 // ============================================================================
-// KHỞI TẠO TĨNH TẠI %ctor (ĐỌC 1 LẦN VÀO RAM)
+// KHỞI TẠO TĨNH TẠI %ctor (ĐỌC 1 LẦN VÀO RAM + TẠO FILE PLIST GIẢ TRONG /tmp)
 // ============================================================================
 %ctor {
     @autoreleasepool {
@@ -642,7 +866,7 @@ static NSURLRequest *SOSSanitizeURLRequest(NSURLRequest *request) {
         BOOL appSelected = [enabledApps[gBundleID] boolValue];
         if (!appSelected) return;
 
-        // Lưu phiên bản & build thật trước khi hook để phục vụ lọc chuỗi User-Agent / Header
+        // Lưu phiên bản & build thật trước khi hook
         NSDictionary *realSysDict = [NSDictionary dictionaryWithContentsOfFile:@"/System/Library/CoreServices/SystemVersion.plist"];
         gRealOSVersion = [realSysDict[@"ProductVersion"] copy] ?: @"16.3.1";
         gRealOSVersionUnderscore = [gRealOSVersion stringByReplacingOccurrencesOfString:@"." withString:@"_"];
@@ -662,14 +886,16 @@ static NSURLRequest *SOSSanitizeURLRequest(NSURLRequest *request) {
         if (entry) {
             gSpoofBuild = [entry[@"build"] copy];
             gSpoofDarwinRelease = [entry[@"darwin"] copy];
+            gSpoofKernelVersion = [entry[@"kver"] copy];
             gSpoofCFNetworkVer = [entry[@"cfnet"] copy];
         } else {
             gSpoofBuild = @"22A3354";
             gSpoofDarwinRelease = @"24.0.0";
+            gSpoofKernelVersion = @"Darwin Kernel Version 24.0.0: Mon Aug 12 20:51:54 PDT 2024; root:xnu-11215.1.10~2/RELEASE_ARM64_T8101";
             gSpoofCFNetworkVer = @"1568.100.1";
         }
 
-        // Chuẩn bị sẵn bản sao SystemVersion.plist giả trong RAM cho NSData
+        // Tạo dữ liệu & file SystemVersion.plist giả trong sandbox của app để redirect an toàn cho fopen/open/stat/access
         NSMutableDictionary *fakePlistDict = [realSysDict mutableCopy] ?: [NSMutableDictionary dictionary];
         fakePlistDict[@"ProductName"] = @"iPhone OS";
         fakePlistDict[@"ProductVersion"] = gSpoofVersion;
@@ -678,6 +904,12 @@ static NSURLRequest *SOSSanitizeURLRequest(NSURLRequest *request) {
                                                                                   format:NSPropertyListXMLFormat_v1_0
                                                                                  options:0
                                                                                    error:nil];
+
+        gFakeSystemVersionPlistPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"spoofos18_sysver.plist"];
+        if (gSpoofSystemVersionPlistData && [gSpoofSystemVersionPlistData writeToFile:gFakeSystemVersionPlistPath atomically:YES]) {
+            strlcpy(gFakeSystemVersionPlistCStr, [gFakeSystemVersionPlistPath UTF8String], sizeof(gFakeSystemVersionPlistCStr));
+            gFakeSystemVersionPlistReady = YES;
+        }
 
         // Tách major.minor.patch
         NSArray<NSString *> *parts = [gSpoofVersion componentsSeparatedByString:@"."];
@@ -696,7 +928,7 @@ static NSURLRequest *SOSSanitizeURLRequest(NSURLRequest *request) {
         // Kích hoạt Objective-C hooks
         %init(SpoofHooks);
 
-        // Kích hoạt C function hooks
+        // Kích hoạt MobileGestalt hooks
         void *mgHandle = dlopen("/usr/lib/libMobileGestalt.dylib", RTLD_LAZY);
         if (mgHandle) {
             void *symCopy = dlsym(mgHandle, "MGCopyAnswer");
@@ -706,11 +938,22 @@ static NSURLRequest *SOSSanitizeURLRequest(NSURLRequest *request) {
             if (symGetStr) MSHookFunction(symGetStr, (void *)hook_MGGetStringAnswer, (void **)&orig_MGGetStringAnswer);
         }
 
+        // Kích hoạt C-layer sysctl / uname hooks
         MSHookFunction((void *)sysctlbyname, (void *)hook_sysctlbyname, (void **)&orig_sysctlbyname);
         MSHookFunction((void *)sysctl, (void *)hook_sysctl, (void **)&orig_sysctl);
         MSHookFunction((void *)uname, (void *)hook_uname, (void **)&orig_uname);
 
-        SOSWriteLog(@"0. KHOI TAO TWEAK", [NSString stringWithFormat:@"Ban %@ | Nap vao %@ | Goc: %@ (%@) -> Gia: iOS %@ (Build %@, Darwin %@)", TWEAK_VERSION_TAG, gBundleID, gRealOSVersion, gRealBuildVersion, gSpoofVersion, gSpoofBuild, gSpoofDarwinRelease]);
+        // Kích hoạt redirect an toàn SystemVersion.plist ở tầng C
+        MSHookFunction((void *)fopen, (void *)hook_fopen, (void **)&orig_fopen);
+        MSHookFunction((void *)open, (void *)hook_open, (void **)&orig_open);
+        MSHookFunction((void *)openat, (void *)hook_openat, (void **)&orig_openat);
+        MSHookFunction((void *)stat, (void *)hook_stat, (void **)&orig_stat);
+        MSHookFunction((void *)access, (void *)hook_access, (void **)&orig_access);
+
+        SOSWriteLog(@"0. KHOI TAO TWEAK",
+                    [NSString stringWithFormat:@"Ban %@ | Nap vao %@ | Goc: %@ (%@) -> Gia: iOS %@ (Build %@, Darwin %@, RedirectPlist: %@)",
+                     TWEAK_VERSION_TAG, gBundleID, gRealOSVersion, gRealBuildVersion, gSpoofVersion, gSpoofBuild, gSpoofDarwinRelease,
+                     gFakeSystemVersionPlistReady ? @"OK" : @"NO"]);
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), NOTIFY_SYNC_LOGS, NULL, NULL, YES);
     }
 }

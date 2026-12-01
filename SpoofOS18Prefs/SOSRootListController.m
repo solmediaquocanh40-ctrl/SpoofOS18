@@ -89,7 +89,7 @@
 
         NSString *statusMsg = [NSString stringWithFormat:
             @"Chưa có dữ liệu log nào được ghi nhận.\n\n"
-            @"• Phiên bản tweak: v1.0.6\n"
+            @"• Phiên bản tweak: v1.0.7\n"
             @"• Công tắc tổng: %@\n"
             @"• Phiên bản giả lập: iOS %@\n"
             @"• App đã chọn (%lu): %@\n\n"
@@ -111,7 +111,7 @@
 
 - (void)viewLogAction:(PSSpecifier *)specifier {
     [self requestSpringBoardLogSyncWithCompletion:^(NSString *logText, BOOL hasRealLog) {
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Log chẩn đoán (v1.0.6)" message:logText preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Log chẩn đoán (v1.0.7)" message:logText preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"Copy Log" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
             [UIPasteboard generalPasteboard].string = logText;
         }]];
